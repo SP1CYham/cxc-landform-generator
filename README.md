@@ -12,7 +12,7 @@ Or download `index.html` and open it in any modern browser. It is a single file 
 
 - **New version** keeps your settings and rerolls the randomness.
 - **Surprise me** also randomises the shape and terrain sliders.
-- **Terrace slope** (under Terrain) angles the terrace walls, from upright steps to smooth hills. **Slope variety** gives each terrace its own angle.
+- **Plate taper** (under Terrain) shrinks the top face of every terrace relative to its bottom face, giving each plate bevelled sides.
 - Drag to turn the model, scroll to zoom, shift-drag to move it.
 - Double-click a slider's name to reset it.
 - Saved landforms stay in your browser. Use "Move settings between computers" to copy one elsewhere.
