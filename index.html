@@ -143,7 +143,7 @@ const GROUPS=[
 ];
 const DEF={},P={};
 for(const g of GROUPS)for(const c of g[2]){const t=c[2],k=c[0];P[k]=c;DEF[k]=t==='select'?c[4]:t==='color'?c[3]:t==='seed'?c[4]:c[5]}
-DEF.panX=0;DEF.panY=0;
+DEF.panX=0;DEF.panY=0;DEF.fit=0; // fit: view radius held while turning and editing; 0 = work it out from the land
 const PRESETS={
  'Hill town':{},
  'Long ridge':{form:1,len:6.8,dep:3.1,taper:.55,bend:.15,big:.4,peaks:4,peakH:2,peakW:1.2,town:1.4,shore:.55,seedO:4,seedT:9},
@@ -306,11 +306,14 @@ function buildLevels(){
   out.push(loops)}
  return out}
 
+/* ---------------------------------------------------------------- the single point the model turns around */
+function centre(levels){let a=1e9,b=1e9,c=-1e9,d=-1e9,R=0;for(const L of levels[0]||[])for(const p of L){a=Math.min(a,p[0]);b=Math.min(b,p[1]);c=Math.max(c,p[0]);d=Math.max(d,p[1])}
+ if(a>c)return{x:0,y:0,z:0,R:3};const x=(a+c)/2,y=(b+d)/2,top=W.zt[levels.length-1];for(const L of levels[0])for(const p of L)R=Math.max(R,hyp(p[0]-x,p[1]-y));return{x,y,z:top*.35,R:Math.max(R,(R*.7+top*.6)/.8)}}
 /* ---------------------------------------------------------------- draw list: painter's order, lowest terrace first */
 let G=null;
 function drawList(){
  const s=S,az=s.az*Math.PI/180,ca=Math.cos(az),sa=Math.sin(az),ti=s.tilt*Math.PI/180,ct=Math.cos(ti),st=Math.sin(ti),zt=W.zt,Dst=(s.len+s.dep)*(1.55+7*Math.pow(1-s.persp,2)),ops=[];
- let X=0,Y=0,Q=1;const pj=(x,y,z)=>{const a=x*ca+y*sa,b=-x*sa+y*ca,q=Dst/(Dst+b*ct-z*st);X=a*q*100;Y=-(b*st+z*ct)*q*100;Q=q};
+ const C=G.c;let X=0,Y=0,Q=1;const pj=(x,y,z)=>{x-=C.x;y-=C.y;z-=C.z;const a=x*ca+y*sa,b=-x*sa+y*ca,q=Dst/(Dst+b*ct-z*st);X=a*q*100;Y=-(b*st+z*ct)*q*100;Q=q};
  const dep=(x,y)=>-x*sa+y*ca,camX=sa,camY=-ca; // horizontal direction toward the viewer
  const hidden=(x,y,z,k0)=>{const tan=st/ct;for(let d=.07;d<2.6;d+=.05){const zr=z+d*tan;if(zr>zt[G.levels.length])break;const l=levelAt(x+camX*d,y+camY*d);if(l>k0&&zt[l]>zr)return true}return false};
  const K=G.levels.length,extra=Math.ceil(.9/s.step)+3,back=[],flat=[],front=[];for(let i=0;i<K+extra;i++){back.push([]);flat.push([]);front.push([])}
@@ -353,18 +356,19 @@ function toSVG(list){const b=list.b,pad=(b[2]-b[0])*.025,k=4000/(b[2]-b[0]+2*pad
  return o+'</svg>'}
 
 /* ---------------------------------------------------------------- running it */
-const $=i=>document.getElementById(i),cv=$('cv'),cx2=cv.getContext('2d');let list=null,keyG='',keyD='',raf=0;
-const VIEW=new Set(['az','tilt','persp','zoom','light','lw','foot','strata','shadow','cLand','cWall','cLine','cPath','cRoof','cLit','cDark','bg','cBg','panX','panY','cliff','grade']);
-function render(){raf=0;const kg=JSON.stringify(S,(k,v)=>VIEW.has(k)?undefined:v);if(kg!==keyG){buildLand();const roads=buildRoads(),hf=buildHouses(roads);G={roads,...hf,levels:null};G.levels=buildLevels();keyG=kg;keyD=''}
+const $=i=>document.getElementById(i),cv=$('cv'),cx2=cv.getContext('2d');let past=[],future=[],last='',list=null,keyG='',keyD='',raf=0;
+const VIEW=new Set(['az','tilt','persp','zoom','light','lw','foot','strata','shadow','cLand','cWall','cLine','cPath','cRoof','cLit','cDark','bg','cBg','panX','panY','fit','cliff','grade']);
+function render(){raf=0;const kg=JSON.stringify(S,(k,v)=>VIEW.has(k)?undefined:v);if(kg!==keyG){buildLand();const roads=buildRoads(),hf=buildHouses(roads);G={roads,...hf,levels:null};G.levels=buildLevels();G.c=centre(G.levels);keyG=kg;keyD=''}
  const kd=['az','tilt','persp','light','lw','foot','strata','shadow','cliff','grade'].map(k=>S[k]).join();if(kd!==keyD){list=drawList();keyD=kd}
  const r=$('stage').getBoundingClientRect(),dp=Math.min(devicePixelRatio||1,2),w=Math.round(r.width*dp),h=Math.round(r.height*dp);if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
  const bg=backdrop();$('stage').className=bg?'':'clear';cx2.clearRect(0,0,w,h);if(bg){cx2.fillStyle=bg;cx2.fillRect(0,0,w,h)}
- const b=list.b,k=Math.min(w*.92/(b[2]-b[0]),h*.88/(b[3]-b[1]))*S.zoom;paint(cx2,list,k,w/2-(b[0]+b[2])/2*k+S.panX*w,h/2-(b[1]+b[3])/2*k+S.panY*w)}
+ if(!S.fit){const same=JSON.stringify(S)===last;S.fit=+G.c.R.toFixed(3);if(same){last=JSON.stringify(S);store.set(KEY,S)}}
+ const k=Math.min(w*.47/S.fit,h*.47/(S.fit*.8))/100*S.zoom;paint(cx2,list,k,w/2+S.panX*w,h/2+S.panY*w)}
 const ask=()=>{if(!raf)raf=requestAnimationFrame(render)};
 /* state, undo, storage */
 const KEY='landform-maker-1',store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
 const clean=o=>{const n={...DEF};if(o&&typeof o==='object')for(const k in DEF){let v=o[k];if(v===undefined)continue;const c=P[k];if(typeof DEF[k]==='string'){if(/^#[0-9a-f]{6}$/i.test(v))n[k]=v}else if(Number.isFinite(v=+v)){n[k]=!c?v:c[2]==='select'?clamp(Math.round(v),0,c[3].length-1):c[2]==='seed'?Math.abs(Math.round(v))%100000:clamp(v,c[2],c[3])}}return n};
-let past=[],future=[],last='';
+
 const commit=()=>{const j=JSON.stringify(S);if(j===last)return;if(last)past.push(last);if(past.length>150)past.shift();future=[];last=j;store.set(KEY,S);btns()};
 const btns=()=>{$('undo').disabled=!past.length;$('redo').disabled=!future.length};
 const load=(o,keep)=>{S=clean(o);sync();ask();if(!keep)commit()};
@@ -374,7 +378,7 @@ let sayT;const say=t=>{$('say').textContent=t;$('say').className='on';clearTimeo
 const esc=t=>t.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const row=c=>{const[id,name,t]=c,help=t==='select'?c[6]:c[6]||'';let f;if(t==='select')f=`<select id="${id}">${c[3].map((v,i)=>`<option value="${i}">${v}</option>`).join('')}</select>`;else if(t==='color')f=`<input type="color" id="${id}">`;else if(t==='seed')f=`<button data-dice="${id}">Reroll</button><input type="number" id="${id}" min="0" max="99999" step="1">`;else if(c[7])f=`<input type="checkbox" id="${id}">`;else f=`<input type="range" id="${id}" min="${t}" max="${c[3]}" step="${c[4]}"><input type="number" id="${id}-n" min="${t}" max="${c[3]}" step="${c[4]}" aria-label="${name}, exact value">`;return`<div class="s"><label for="${id}" title="${esc(help||'')}${help?'. ':''}Double-click to reset">${name}</label>${f}</div>`};
 $('ctl').innerHTML=`<details open><summary>Starting points</summary><div class="in"><div class="chips">${Object.keys(PRESETS).map(n=>`<button data-pre="${n}">${n}</button>`).join('')}</div><div id="mine"></div><div class="mine"><input type="text" id="nm" maxlength="40" placeholder="Name this landform" aria-label="Name this landform"><button id="keep">Save</button></div></div></details>`
- +GROUPS.map(g=>`<details ${g[1]?'open':''}><summary>${g[0]}</summary><div class="in">${g[2].map(row).join('')}${g[0]==='Camera'?'<div class="row"><button id="resetv">Reset view</button></div>':g[0]==='Line and colour'?'<div class="row"><button data-pal="0">Original</button><button data-pal="1">Reversed</button><button data-pal="2">Mid grey</button></div>':''}</div></details>`).join('')
+ +GROUPS.map(g=>`<details ${g[1]?'open':''}><summary>${g[0]}</summary><div class="in">${g[2].map(row).join('')}${g[0]==='Camera'?'<div class="row"><button id="resetv">Reset view and fit to window</button></div>':g[0]==='Line and colour'?'<div class="row"><button data-pal="0">Original</button><button data-pal="1">Reversed</button><button data-pal="2">Mid grey</button></div>':''}</div></details>`).join('')
  +`<details><summary>Move settings between computers</summary><div class="in"><p class="note">Copy this text and paste it into the app on another computer to get the same landform.</p><textarea id="code" spellcheck="false" aria-label="Settings text"></textarea><div class="row"><button id="copy">Copy</button><button id="use">Use pasted text</button><button id="reset">Reset everything</button></div></div></details>`;
 const PAL=[{},{cLand:'#f1efef',cWall:'#d5d3d4',cLine:'#8d8b8c',cPath:'#a3a1a2',cRoof:'#2a292a',cLit:'#5b5a5b',cDark:'#111111'},{cLand:'#8a898a',cWall:'#6d6c6d',cLine:'#c9c7c8',cPath:'#dddbdc',cRoof:'#ffffff',cLit:'#c4c2c3',cDark:'#3b3a3b'}];
 const code=()=>JSON.stringify(Object.fromEntries(Object.entries(S).filter(([k,v])=>v!==DEF[k])));
@@ -383,14 +387,14 @@ const setK=(k,v)=>{S=clean({...S,[k]:v});sync();ask()};
 $('ctl').addEventListener('input',e=>{const t=e.target,k=t.id.replace(/-n$/,'');if(!P[k])return;if(t.type==='number'&&(t.value===''||!Number.isFinite(+t.value)))return;setK(k,t.type==='checkbox'?+t.checked:t.type==='color'?t.value:+t.value)});
 $('ctl').addEventListener('change',e=>{const k=e.target.id.replace(/-n$/,'');if(P[k]){if(e.target.type==='number')e.target.value=S[k];commit()}});
 $('ctl').addEventListener('dblclick',e=>{const l=e.target.closest('label');if(l&&P[l.htmlFor]&&P[l.htmlFor][2]!=='seed'){setK(l.htmlFor,DEF[l.htmlFor]);commit()}});
-const rs=()=>1+Math.random()*9999|0,viewOf=()=>Object.fromEntries([...VIEW].filter(k=>!['cliff','grade','strata','panX','panY','zoom'].includes(k)).map(k=>[k,S[k]]));
+const rs=()=>1+Math.random()*9999|0,viewOf=()=>Object.fromEntries([...VIEW].filter(k=>!['cliff','grade','strata','panX','panY','zoom','fit'].includes(k)).map(k=>[k,S[k]]));
 let mine=store.get(KEY+'-mine')||{};
 const drawMine=()=>{$('mine').replaceChildren(...Object.keys(mine).map(n=>{const d=document.createElement('div'),a=document.createElement('button'),b=document.createElement('button');d.className='mine';a.textContent=n;a.onclick=()=>load(mine[n]);b.textContent='Delete';b.onclick=()=>{delete mine[n];store.set(KEY+'-mine',mine);drawMine()};d.append(a,b);return d}))};
 $('ctl').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.pre)load({...DEF,...viewOf(),...PRESETS[b.dataset.pre]});else if(b.dataset.dice){setK(b.dataset.dice,rs());commit()}else if(b.dataset.pal){const o={};for(const k in DEF)if(/^c[A-Z]/.test(k)&&k!=='cBg')o[k]=DEF[k];load({...S,...o,...PAL[b.dataset.pal]})}});
 $('keep').onclick=()=>{const n=$('nm').value.trim();if(!n){$('nm').focus();return say('Type a name first')}mine[n]={...S};const ok=store.set(KEY+'-mine',mine);$('nm').value='';drawMine();say(ok?'Saved in this browser':'This browser blocks saving. Copy the settings text instead')};
-$('resetv').onclick=()=>load({...S,az:0,tilt:DEF.tilt,persp:DEF.persp,zoom:1,panX:0,panY:0});
-$('reseed').onclick=()=>load({...S,seedO:rs(),seedT:rs(),seedH:rs()});
-$('wild').onclick=()=>{const o={...S,seedO:rs(),seedT:rs(),seedH:rs(),zoom:1,panX:0,panY:0},R=(a,b)=>a+Math.random()*(b-a),L=(a,b)=>R(a,b)*Math.random()**.5;
+$('resetv').onclick=()=>load({...S,az:0,tilt:DEF.tilt,persp:DEF.persp,zoom:1,panX:0,panY:0,fit:0});
+$('reseed').onclick=()=>load({...S,seedO:rs(),seedT:rs(),seedH:rs(),fit:0});
+$('wild').onclick=()=>{const o={...S,seedO:rs(),seedT:rs(),seedH:rs(),zoom:1,panX:0,panY:0,fit:0},R=(a,b)=>a+Math.random()*(b-a),L=(a,b)=>R(a,b)*Math.random()**.5;
  Object.assign(o,{form:[0,0,1,1,2,3,4,5][Math.random()*8|0],len:R(3.8,7.2),dep:R(2.8,5),taper:R(-.6,.6),bend:R(-.6,.6),slice:Math.random()<.2?R(.2,.7):0,cliff:R(.3,1.4),big:R(.2,1.1),bigS:R(1.4,4),fine:L(.03,.5),fineS:R(.4,1.3),warp:R(.3,2),warpS:R(1.6,4),bays:R(0,8)|0,bayD:R(.3,1),brk:Math.random()<.3?R(.4,1.1):0,peaks:R(1,7)|0,peakH:R(.8,2.6),peakW:R(.8,1.9),base:R(.4,1),roll:R(.15,1),flat:R(0,.9),rollS:R(1.3,3.2),rough:L(0,.16),ridge:R(0,1),val:R(0,6)|0,valD:R(.4,1.5),shore:R(0,.9),step:R(.13,.24),uneven:R(0,.9),town:R(.8,2.6),skew:R(0,.8)});for(const k in o)if(P[k]&&typeof P[k][4]==='number'&&P[k][2]!=='select'&&P[k][2]!=='seed')o[k]=+(Math.round(o[k]/P[k][4])*P[k][4]).toFixed(3);load(o)};
 $('undo').onclick=undo;$('redo').onclick=redo;$('reset').onclick=()=>load({});
 $('copy').onclick=async()=>{const t=$('code');try{await navigator.clipboard.writeText(t.value);say('Settings copied')}catch{t.focus();t.select();say('Press Ctrl+C or Cmd+C to copy')}};
