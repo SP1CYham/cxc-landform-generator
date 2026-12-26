@@ -135,8 +135,8 @@ const GROUPS=[
  ['zoom','Zoom',.4,8,.02,1,''],
  ['light','Light direction',-180,180,5,-40,'Which house walls are lighter']]],
 ['Line and colour',0,[
- ['lw','Contour weight',.002,.06,.001,.017,'Thickness of the contour lines'],
- ['foot','Lines under walls',0,1,1,1,'Draws a second line at the bottom of each step','bool'],
+ ['lw','Top edge lines',0,.06,.001,.017,'Thickness of the lines along the top edge of each terrace, plus fields and ponds. 0 hides them'],
+ ['lwF','Lines under walls',0,.06,.001,.008,'Thickness of the lines at the bottom of each terrace wall. 0 hides them'],
  ['strata','Lines on cut sides',0,1,1,0,'Continues the terraces round the outer cliff','bool'],
  ['shadow','House shadow',0,2,.05,.8,''],
  ['cLand','Land','color','#252425'],['cWall','Terrace walls','color','#1b1b1b'],['cLine','Contours','color','#646364'],['cPath','Paths','color','#777677'],
@@ -357,7 +357,7 @@ function drawList(){
   const d=dep(H.x,H.y);if(hidden(H.x+camX*H.R,H.y+camY*H.R,z0+H.ht*.4,H.k))back[Math.min(H.k+1,K+extra-1)].push({d,o});else front[slab(z1,H.k)].push({d,o})}
  // a plate with a shrunken top: thin slices stacked from the bottom face up to the top face
  const drawPlate=k=>{const B=G.levels.bands[k],top=G.levels[k],n=B.length-1,za=k?zt[k-1]:-s.cliff,zb=zt[k],lw=s.lw*100,flatP=(L,z)=>{const q=[];for(const p of L){pj(p[0],p[1],z);q.push(X,Y)}return q};
-  if(!B[0].length)return;if(!k||s.foot)ops.push({t:1,c:'line',w:lw*.9,z:1,p:B[0].map(L=>flatP(L,za))});
+  if(!B[0].length)return;ops.push({t:1,c:'line',w:s.lwF*200,z:1,p:B[0].map(L=>flatP(L,za))});
   for(let i=1;i<=n;i++){const z0=za+(zb-za)*(i-1)/n,z1=za+(zb-za)*i/n,wl=[],tops=[];for(const L of B[i]){const N=L.length,T=flatP(L,z1),D=flatP(L,z0);tops.push(T);let q=null;
     for(let a=0;a<N;a++){const b=(a+1)%N,f=(T[2*b]-T[2*a])*(D[2*a+1]-T[2*a+1])-(T[2*b+1]-T[2*a+1])*(D[2*a]-T[2*a])>0;if(!f){if(q)wl.push(q.a.concat(q.b));q=null;continue}if(!q)q={a:[T[2*a],T[2*a+1]],b:[D[2*a],D[2*a+1]]};q.a.push(T[2*b],T[2*b+1]);q.b.unshift(D[2*b],D[2*b+1])}if(q)wl.push(q.a.concat(q.b))}
    if(wl.length)ops.push({t:0,c:'wall',j:.25,e:2.4,p:wl});if(tops.length)ops.push({t:0,c:'wall',eo:1,e:2.4,p:tops})}
@@ -372,26 +372,26 @@ function drawList(){
     for(let c=1;c<=n;){let i=(i0+c)%n;if(!F[i]){c++;continue}const t=[],b=[];let ft=[],len=0;do{t.push(T[2*i],T[2*i+1]);b.push([B[2*i],B[2*i+1]]);const cut=L[i][2];if(!cut||!k||s.strata)ft.push(B[2*i],B[2*i+1]);else{if(ft.length>2)feet.push(ft);ft=[]}c++;i=(i+1)%n}while(F[i]&&c<=n);t.push(T[2*i],T[2*i+1]);b.push([B[2*i],B[2*i+1]]);if(ft.length)ft.push(B[2*i],B[2*i+1]);if(ft.length>2)feet.push(ft);len=hyp(t[0]-t[t.length-2],t[1]-t[t.length-1]);
      const e=t.length;if(len>7&&(k||s.cliff)){sides.push([t[0],t[1],...b[0]],[t[e-2],t[e-1],...b[b.length-1]])}
      for(let q=b.length-1;q>=0;q--)t.push(b[q][0],b[q][1]);walls.push(t)}}
-   if(tops.length){const lw=s.lw*100;if(!k||s.foot)ops.push({t:1,c:'line',w:lw*.9,p:feet});if(walls.length)ops.push({t:0,c:'wall',p:walls});if(sides.length)ops.push({t:1,c:'line',w:lw*.9,p:sides});ops.push({t:0,c:'land',eo:1,p:tops},{t:1,c:'line',w:lw,p:tops,z:1})}}
+   if(tops.length){const lw=s.lw*100;if(feet.length)ops.push({t:1,c:'line',w:s.lwF*200,p:feet}) /* the wall hides half of it, so double width */;if(walls.length)ops.push({t:0,c:'wall',p:walls});if(sides.length)ops.push({t:1,c:'line',w:lw*.9,p:sides});ops.push({t:0,c:'land',eo:1,p:tops},{t:1,c:'line',w:lw,p:tops,z:1})}}
   for(const o of flat[k])ops.push(o);flush(front[k])}
  let b=[1e9,1e9,-1e9,-1e9];for(const o of ops)if(o.c!=='line')for(const p of o.p)for(let i=0;i<p.length;i+=2){if(p[i]<b[0])b[0]=p[i];if(p[i]>b[2])b[2]=p[i];if(p[i+1]<b[1])b[1]=p[i+1];if(p[i+1]>b[3])b[3]=p[i+1]}
  if(b[0]>b[2])b=[-100,-100,100,100];return{ops,b}}
 const colours=()=>({land:S.cLand,wall:S.cWall,line:S.cLine,path:S.cPath,roof:S.cRoof,lit:S.cLit,dark:S.cDark});
 const backdrop=()=>S.bg===0?null:S.bg===1?'#ffffff':S.cBg;
-function paint(c,list,k,ox,oy){const col=colours();c.lineJoin=c.lineCap='round';for(const o of list.ops){c.beginPath();for(const p of o.p){c.moveTo(p[0]*k+ox,p[1]*k+oy);for(let i=2;i<p.length;i+=2)c.lineTo(p[i]*k+ox,p[i+1]*k+oy);if(!o.t||o.z)c.closePath()}if(o.t){c.strokeStyle=col[o.c];c.lineWidth=Math.max(.35,o.w*k);c.stroke()}else{c.fillStyle=col[o.c];c.fill(o.eo?'evenodd':'nonzero');if(o.j){c.strokeStyle=col[o.c];c.lineWidth=o.j*k;c.stroke()}}}}
+function paint(c,list,k,ox,oy){const col=colours();c.lineJoin=c.lineCap='round';for(const o of list.ops){if(o.t&&!o.w)continue;c.beginPath();for(const p of o.p){c.moveTo(p[0]*k+ox,p[1]*k+oy);for(let i=2;i<p.length;i+=2)c.lineTo(p[i]*k+ox,p[i+1]*k+oy);if(!o.t||o.z)c.closePath()}if(o.t){c.strokeStyle=col[o.c];c.lineWidth=Math.max(.35,o.w*k);c.stroke()}else{c.fillStyle=col[o.c];c.fill(o.eo?'evenodd':'nonzero');if(o.j){c.strokeStyle=col[o.c];c.lineWidth=o.j*k;c.stroke()}}}}
 function toSVG(list){const b=list.b,pad=(b[2]-b[0])*.025,k=4000/(b[2]-b[0]+2*pad),w=4000,h=Math.round((b[3]-b[1]+2*pad)*k),ox=(pad-b[0])*k,oy=(pad-b[1])*k,col=colours(),f=v=>+v.toFixed(1);
  const thin=(p,z,e=1)=>{const q=[];const n=p.length/2;let lx=0,ly=0;for(let i=0;i<n;i++){const x=p[2*i]*k+ox,y=p[2*i+1]*k+oy;if(i&&i<n-1){const nx=p[2*i+2]*k+ox,ny=p[2*i+3]*k+oy,L=hyp(nx-lx,ny-ly);if(hyp(x-lx,y-ly)<1.2*e||(L>0&&Math.abs((nx-lx)*(y-ly)-(ny-ly)*(x-lx))/L<.3*e&&L<40&&(x-lx)*(nx-x)+(y-ly)*(ny-y)>0))continue}q.push(f(x),f(y));lx=x;ly=y}return'M'+q.slice(0,2).join(' ')+'L'+q.slice(2).join(' ')+(z?'Z':'')};
  let o=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" stroke-linejoin="round" stroke-linecap="round">\n`;const bg=backdrop();if(bg)o+=`<rect width="${w}" height="${h}" fill="${bg}"/>\n`;
- for(const q of list.ops){if(!q.p.length)continue;const d=q.p.map(p=>thin(p,!q.t||q.z,q.e)).join('');o+=q.t?`<path class="${q.c}" fill="none" stroke="${col[q.c]}" stroke-width="${f(q.w*k)}" d="${d}"/>\n`:`<path class="${q.c}" fill="${col[q.c]}"${q.eo?' fill-rule="evenodd"':''}${q.j?` stroke="${col[q.c]}" stroke-width="${f(q.j*k)}"`:''} d="${d}"/>\n`}
+ for(const q of list.ops){if(!q.p.length||q.t&&!q.w)continue;const d=q.p.map(p=>thin(p,!q.t||q.z,q.e)).join('');o+=q.t?`<path class="${q.c}" fill="none" stroke="${col[q.c]}" stroke-width="${f(q.w*k)}" d="${d}"/>\n`:`<path class="${q.c}" fill="${col[q.c]}"${q.eo?' fill-rule="evenodd"':''}${q.j?` stroke="${col[q.c]}" stroke-width="${f(q.j*k)}"`:''} d="${d}"/>\n`}
  return o+'</svg>'}
 
 /* ---------------------------------------------------------------- running it */
 const $=i=>document.getElementById(i),cv=$('cv'),cx2=cv.getContext('2d');let past=[],future=[],last='',list=null,keyG='',keyD='',raf=0;
-const VIEW=new Set(['az','tilt','persp','zoom','light','lw','foot','strata','shadow','cLand','cWall','cLine','cPath','cRoof','cLit','cDark','bg','cBg','panX','panY','fit','cliff','grade','plate','plateC']);
+const VIEW=new Set(['az','tilt','persp','zoom','light','lw','lwF','strata','shadow','cLand','cWall','cLine','cPath','cRoof','cLit','cDark','bg','cBg','panX','panY','fit','cliff','grade','plate','plateC']);
 let keyT='';
 function render(){raf=0;const kg=JSON.stringify(S,(k,v)=>VIEW.has(k)?undefined:v);if(kg!==keyG){buildLand();const roads=buildRoads(),hf=buildHouses(roads);W.h0=W.h;G={roads,...hf,levels:null};keyG=kg;keyT=''}
  const kt=[S.plate,S.plateC,S.plate?S.cliff:0].join();if(kt!==keyT){G.levels=buildLevels(G.pads);G.c=centre(G.levels);keyT=kt;keyD=''}
- const kd=['az','tilt','persp','light','lw','foot','strata','shadow','cliff','grade'].map(k=>S[k]).join();if(kd!==keyD){list=drawList();keyD=kd}
+ const kd=['az','tilt','persp','light','lw','lwF','strata','shadow','cliff','grade'].map(k=>S[k]).join();if(kd!==keyD){list=drawList();keyD=kd}
  const r=$('stage').getBoundingClientRect(),dp=Math.min(devicePixelRatio||1,2),w=Math.round(r.width*dp),h=Math.round(r.height*dp);if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
  const bg=backdrop();$('stage').className=bg?'':'clear';cx2.clearRect(0,0,w,h);if(bg){cx2.fillStyle=bg;cx2.fillRect(0,0,w,h)}
  if(!S.fit){const same=JSON.stringify(S)===last;S.fit=+G.c.R.toFixed(3);if(same){last=JSON.stringify(S);store.set(KEY,S)}}
@@ -399,7 +399,8 @@ function render(){raf=0;const kg=JSON.stringify(S,(k,v)=>VIEW.has(k)?undefined:v
 const ask=()=>{if(!raf)raf=requestAnimationFrame(render)};
 /* state, undo, storage */
 const KEY='landform-maker-1',store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
-const clean=o=>{const n={...DEF};if(o&&typeof o==='object')for(const k in DEF){let v=o[k];if(v===undefined)continue;const c=P[k];if(typeof DEF[k]==='string'){if(/^#[0-9a-f]{6}$/i.test(v))n[k]=v}else if(Number.isFinite(v=+v)){n[k]=!c?v:c[2]==='select'?clamp(Math.round(v),0,c[3].length-1):c[2]==='seed'?Math.abs(Math.round(v))%100000:clamp(v,c[2],c[3])}}return n};
+const clean=o=>{const n={...DEF};if(o&&typeof o==='object'&&o.lwF===undefined&&(o.foot!==undefined||o.lw!==undefined))o={...o,lwF:+o.foot===0?0:+((o.lw??DEF.lw)*.45).toFixed(3)}; // settings saved before the two line sliders
+ if(o&&typeof o==='object')for(const k in DEF){let v=o[k];if(v===undefined)continue;const c=P[k];if(typeof DEF[k]==='string'){if(/^#[0-9a-f]{6}$/i.test(v))n[k]=v}else if(Number.isFinite(v=+v)){n[k]=!c?v:c[2]==='select'?clamp(Math.round(v),0,c[3].length-1):c[2]==='seed'?Math.abs(Math.round(v))%100000:clamp(v,c[2],c[3])}}return n};
 
 const commit=()=>{const j=JSON.stringify(S);if(j===last)return;if(last)past.push(last);if(past.length>150)past.shift();future=[];last=j;store.set(KEY,S);btns()};
 const btns=()=>{$('undo').disabled=!past.length;$('redo').disabled=!future.length};
