@@ -101,6 +101,8 @@ const GROUPS=[
  ['shore','Edge slope',0,1,.01,.35,'0 = sheer sides, 1 = terraces step all the way down'],
  ['step','Terrace height',.08,.5,.005,.17,'Lower = more, thinner contour steps'],
  ['uneven','Uneven terraces',0,1,.02,.35,'Mixes thick and thin steps'],
+ ['slope','Terrace slope',0,1,.01,0,'0 = upright steps, 0.5 = angled steps with a flat top, 1 = continuous smooth slopes'],
+ ['slopeV','Slope variety',0,1,.02,0,'Gives each terrace its own angle. Needs some terrace slope'],
  ['smooth','Line smoothing',0,12,1,3,'Rounds off the contour lines'],
  ['seedT','Seed','seed',0,1]]],
 ['Paths',1,[
@@ -152,6 +154,7 @@ const PRESETS={
  'Crescent bay':{form:2,len:5.1,dep:4.7,big:.35,warp:.6,fine:.18,bays:1,peaks:4,peakH:1.5,town:1,seedO:6,seedT:7},
  'Lone peak':{flat:.1,len:3.8,dep:3.9,big:.45,warp:.9,peaks:1,peakH:3,peakW:1.5,ridge:.8,shore:.8,town:0.77,houses:45,pathN:8,steep:.9,step:.15,val:4,seedO:8,seedT:3},
  'Melted':{warp:2.3,warpS:2.4,big:.8,bigS:3.4,fine:.06,rollS:3,roll:1,rough:0,smooth:9,ridge:0,peaks:4,uneven:.8,step:.21,town:1.1,seedO:10,seedT:12},
+ 'Smooth hills':{slope:.85,slopeV:.2,step:.15,rough:.03,smooth:5,ridge:.1,peaks:5,peakH:1.8,peakW:1.6,flat:.2,shore:.5,warp:.8,uneven:.2,town:1.3,seedO:14,seedT:21},
  'Cut slab':{form:5,len:5.8,dep:3.6,big:.12,fine:.05,warp:.15,bays:0,slice:.7,cliff:1.6,strata:1,taper:0,bend:0,shore:0,peaks:4,peakH:1.6,val:4,seedO:2,seedT:8}
 };
 let S={...DEF};
@@ -226,10 +229,17 @@ function buildLand(){
  // uneven terrace table: zt[k] = world height of the top of terrace k
  const rk=rngOf(st+77),zt=[0],mx=6+s.peakH+s.roll+s.ridge*2+s.base;while(zt[zt.length-1]<mx&&zt.length<140)zt.push(zt[zt.length-1]+s.step*(1+s.uneven*(rk()*1.7-.8)));
  const lv=z=>{let a=0,b=zt.length-1;while(b-a>1){const c=a+b>>1;if(zt[c]<=z)a=c;else b=c}return a+(z-zt[a])/(zt[b]-zt[a])};
+ const tw=new Float32Array(N),rp=rngOf(st+88),tp=zt.map((z,k)=>{const q=rp(),t=k&&s.slope?clamp(s.slope+s.slopeV*(q-.5)*1.5,0,1):0;return t<.03?0:t});
  for(let o=0;o<N;o++)h[o]=lv(zz[o]);
- if(town){town.k=Math.max(1,Math.floor(lv(town.z)));if(s.town>.05){const T=s.town,c=Math.cos(town.a),q=Math.sin(town.a);for(let j=0,o=0;j<ny;j++)for(let i=0;i<nx;i++,o++){const X=i*dx-HX-town.x,Y=j*dx-HY-town.y,a=(X*c+Y*q)/T,b=(-X*q+Y*c)/(T*.66),R=hyp(a,b)+.12*T1(X*1.1+50,Y*1.1);if(R<1.75&&m[o]>-.2){const w=1-ss((R-1)/.7);h[o]+=(town.k+.5-h[o])*w}}}}
- return W={HX,HY,dx,nx,ny,m,h,zt,town,pk}}
+ if(town){town.k=Math.max(1,Math.floor(lv(town.z)));if(s.town>.05){const T=s.town,c=Math.cos(town.a),q=Math.sin(town.a);for(let j=0,o=0;j<ny;j++)for(let i=0;i<nx;i++,o++){const X=i*dx-HX-town.x,Y=j*dx-HY-town.y,a=(X*c+Y*q)/T,b=(-X*q+Y*c)/(T*.66),R=hyp(a,b)+.12*T1(X*1.1+50,Y*1.1);if(R<1.75&&m[o]>-.2){const w=1-ss((R-1)/.7);h[o]+=(town.k+.5-h[o])*w;tw[o]=w}}}}
+ return W={HX,HY,dx,nx,ny,m,h,zt,tp,tw,town,pk}}
 const samp=(F,x,y)=>{const w=W,a=clamp((x+w.HX)/w.dx,0,w.nx-1.001),b=clamp((y+w.HY)/w.dx,0,w.ny-1.001),i=a|0,j=b|0,u=a-i,v=b-j,o=j*w.nx+i;return(F[o]*(1-u)+F[o+1]*u)*(1-v)+(F[o+w.nx]*(1-u)+F[o+w.nx+1]*u)*v};
+// height of the ground, slopes included; flatTo(k) = range of h that stays on the flat of terrace k
+const surf=(x,y)=>{if(samp(W.m,x,y)<=0)return-1;const h=samp(W.h,x,y),k=Math.floor(h),t=W.tp[k+1],f=h-k-1+t;return f>0?W.zt[k]+(W.zt[k+1]-W.zt[k])*f/t:W.zt[k]};
+const flatTo=k=>{const t=W.tp[k+1];return[k+.08-.06*t,k+Math.max(.03,t?Math.min(.92,.97-t):.92)]};
+// after everything is placed: let the town sit at the foot of its slope and cut a level bench under each house and field
+function settle(pads){const w=W,h=w.h;if(!S.slope)return;const T=w.town;if(T&&S.town>.05){const d=.48*w.tp[T.k+1];if(d)for(let o=0;o<h.length;o++)if(w.tw[o])h[o]-=d*w.tw[o]}
+ for(const p of pads){const t=w.tp[p.k+1];if(!t||!p.o.length)continue;let a=0;for(const o of p.o)a+=clamp(h[o],p.k+.03,p.k+.95);a/=p.o.length;const f=a-p.k-1+t;if(f<=0){const[F0,F1]=flatTo(p.k);for(const o of p.o)h[o]=clamp(h[o],F0,F1)}else{for(const o of p.o)h[o]=a;p.to.z=w.zt[p.k]+(w.zt[p.k+1]-w.zt[p.k])*f/t}}}
 const levelAt=(x,y)=>samp(W.m,x,y)<=0?-1:Math.floor(samp(W.h,x,y));
 
 /* ---------------------------------------------------------------- paths */
@@ -268,7 +278,7 @@ function buildRoads(){
 
 /* ---------------------------------------------------------------- houses and fields */
 function buildHouses(roads){
- const s=S,w=W,r=rngOf(s.seedH*97+11),C=.045,ox=Math.ceil(2*w.HX/C),oy=Math.ceil(2*w.HY/C),occ=new Uint8Array(ox*oy),houses=[],fields=[];
+ const s=S,w=W,r=rngOf(s.seedH*97+11),C=.045,ox=Math.ceil(2*w.HX/C),oy=Math.ceil(2*w.HY/C),occ=new Uint8Array(ox*oy),houses=[],fields=[],pads=[];
  const put=(x,y,R,v)=>{const n=Math.ceil(R/C),i=(x+w.HX)/C|0,j=(y+w.HY)/C|0;for(let b=-n;b<=n;b++)for(let a=-n;a<=n;a++)if(a*a+b*b<=(R/C)**2+.5){const I=i+a,J=j+b;if(I>=0&&J>=0&&I<ox&&J<oy)occ[J*ox+I]=v}};
  const hit=(x,y)=>{const i=(x+w.HX)/C|0,j=(y+w.HY)/C|0;return i<0||j<0||i>=ox||j>=oy||occ[j*ox+i]};
  for(const q of roads)for(const p of q.p)put(p[0],p[1],q.w/2+.03,1);
@@ -282,77 +292,92 @@ function buildHouses(roads){
   for(const p of pts)put(p[0],p[1],.05,2);
   // level the ground under the house so the contour steps round it
   const R=hyp(L,B*1.4)/2+.3,i0=clamp(((x-R+w.HX)/w.dx)|0,0,w.nx-1),i1=clamp(((x+R+w.HX)/w.dx)|0,0,w.nx-1),j0=clamp(((y-R+w.HY)/w.dx)|0,0,w.ny-1),j1=clamp(((y+R+w.HY)/w.dx)|0,0,w.ny-1);
-  if(ks.length>1||1)for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const X=i*w.dx-w.HX-x,Y=j*w.dx-w.HY-y,u=X*c+Y*q,v=f*(-X*q+Y*c),g=.04+w.dx;for(const Q of rects)if(u>Q[0]-g&&u<Q[1]+g&&v>Q[2]-g&&v<Q[3]+g){const o=j*w.nx+i;w.h[o]=clamp(w.h[o],lev+.08,lev+.92);break}}
-  let P2=poly.map(p=>to(p[0],p[1]));if(f<0)P2.reverse();houses.push({p:P2,x,y,k:lev,ht,R:hyp(L,B)/2});return true};
+  const pad={k:lev,o:[],to:null};for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const X=i*w.dx-w.HX-x,Y=j*w.dx-w.HY-y,u=X*c+Y*q,v=f*(-X*q+Y*c),g=.04+w.dx;for(const Q of rects)if(u>Q[0]-g&&u<Q[1]+g&&v>Q[2]-g&&v<Q[3]+g){const o=j*w.nx+i;w.h[o]=clamp(w.h[o],lev+.08,lev+.92);pad.o.push(o);break}}
+  let P2=poly.map(p=>to(p[0],p[1]));if(f<0)P2.reverse();pad.to={p:P2,x,y,k:lev,z:w.zt[lev],ht,R:hyp(L,B)/2};houses.push(pad.to);pads.push(pad);return true};
  const dims=()=>{const v=s.houseV,b=s.houseS*Math.exp((r()+r()-1)*v*.95),L=(.27+.17*r()*(.4+v))*b,B=(.17+.06*r())*b;return[L,B,r()<s.odd?1+(r()*2|0):0,s.houseH*(1+(r()-.5)*.9*v)*Math.sqrt(b),r()<.5]};
  const cand=[];for(const q of roads){let step=0;for(let i=1;i<q.p.length-1;i++){const a=q.p[i-1],b=q.p[i+1];step+=hyp(q.p[i][0]-a[0],q.p[i][1]-a[1]);if(step<.09)continue;step=0;for(const sd of[-1,1]){const wt=q.kind==='t'?1+5*s.clump:1.25-1.1*s.clump;cand.push({x:q.p[i][0],y:q.p[i][1],a:Math.atan2(b[1]-a[1],b[0]-a[0]),sd,w:q.w,key:Math.pow(r(),1/Math.max(.03,wt))})}}}
  cand.sort((a,b)=>b.key-a.key);let n=0;
  for(const c of cand){if(n>=s.houses)break;let[L,B,k,ht,fl]=dims();for(let t=0;t<2;t++){const off=c.w/2+.045+B/2+r()*.05;fl=c.sd<0;let a=c.a+(r()-.5)*.12;if(place(c.x-Math.sin(c.a)*off*c.sd,c.y+Math.cos(c.a)*off*c.sd,a,L,B,k,ht,fl)){n++;break}L*=.75;B*=.85;k=0}}
  for(let i=0,t=0;i<s.lone&&t<600;t++){const x=(r()*2-1)*w.HX,y=(r()*2-1)*w.HY;if(samp(w.m,x,y)<.05)continue;const e=.2,gx=samp(w.h,x+e,y)-samp(w.h,x-e,y),gy=samp(w.h,x,y+e)-samp(w.h,x,y-e),[L,B,k,ht,fl]=dims();if(place(x,y,hyp(gx,gy)>.1?Math.atan2(gx,-gy):r()*3,L,B,k,ht,fl))i++}
- for(let i=0,t=0;i<s.fields&&t<500;t++){const x=(r()*2-1)*w.HX,y=(r()*2-1)*w.HY,k=levelAt(x,y);if(k<0)continue;const A=.22+.38*r(),B=A*(.45+.4*r()),a=r()<.5?w.town?w.town.a:0:r()*3,ex=r()<.4?4:2,q=[];let good=true;for(let j=0;j<=40&&good;j++){const g=j/40*6.2832,cu=Math.cos(g),cv=Math.sin(g),u=A*Math.sign(cu)*Math.pow(Math.abs(cu),2/ex),v=B*Math.sign(cv)*Math.pow(Math.abs(cv),2/ex);const X=x+u*Math.cos(a)-v*Math.sin(a),Y=y+u*Math.sin(a)+v*Math.cos(a);if(levelAt(X,Y)!==k||hit(X,Y)||levelAt((X+x)/2,(Y+y)/2)!==k||hit((X+x)/2,(Y+y)/2))good=false;q.push([X,Y])}if(!good)continue;i++;fields.push({p:q,k});if(r()<.45)fields.push({p:q.map(p=>[x+(p[0]-x)*.78,y+(p[1]-y)*.78]),k});for(const p of q){put(p[0],p[1],.05,1);put((p[0]+x)/2,(p[1]+y)/2,.1,1)}}
- return{houses,fields}}
+ for(let i=0,t=0;i<s.fields&&t<500;t++){const x=(r()*2-1)*w.HX,y=(r()*2-1)*w.HY,k=levelAt(x,y);if(k<0)continue;const A=.22+.38*r(),B=A*(.45+.4*r()),a=r()<.5?w.town?w.town.a:0:r()*3,ex=r()<.4?4:2,q=[];let good=true;for(let j=0;j<=40&&good;j++){const g=j/40*6.2832,cu=Math.cos(g),cv=Math.sin(g),u=A*Math.sign(cu)*Math.pow(Math.abs(cu),2/ex),v=B*Math.sign(cv)*Math.pow(Math.abs(cv),2/ex);const X=x+u*Math.cos(a)-v*Math.sin(a),Y=y+u*Math.sin(a)+v*Math.cos(a);if(levelAt(X,Y)!==k||hit(X,Y)||levelAt((X+x)/2,(Y+y)/2)!==k||hit((X+x)/2,(Y+y)/2))good=false;q.push([X,Y])}if(!good)continue;i++;
+  const F={p:q,k,z:w.zt[k]},pad={k,o:[],to:F};if(s.slope){const c=Math.cos(a),e=Math.sin(a),g=w.dx*1.5;for(let j=0;j<w.ny;j++){const Y=j*w.dx-w.HY-y;if(Math.abs(Y)>A+.3)continue;for(let i=0;i<w.nx;i++){const X=i*w.dx-w.HX-x,u=(X*c+Y*e)/(A+g),v=(-X*e+Y*c)/(B+g);if(Math.abs(u)**ex+Math.abs(v)**ex<1)pad.o.push(j*w.nx+i)}}pads.push(pad)}
+  fields.push(F);if(r()<.45)F.p2=q.map(p=>[x+(p[0]-x)*.78,y+(p[1]-y)*.78]);for(const p of q){put(p[0],p[1],.05,1);put((p[0]+x)/2,(p[1]+y)/2,.1,1)}}
+ settle(pads);return{houses,fields}}
 
 /* ---------------------------------------------------------------- contours: closed loops per terrace, land on the left */
 function buildLevels(){
  const{nx,ny,dx,HX,HY,m,h}=W,N=nx*ny,next=new Int32Array(2*N).fill(-1),out=[];let mx=0;for(let o=0;o<N;o++)if(m[o]>0&&h[o]>mx)mx=h[o];
  const TAB=[[],[0,3],[1,0],[1,3],[2,1],[0,3,2,1],[2,0],[2,3],[3,2],[0,2],[1,0,3,2],[1,2],[3,1],[0,1],[3,0],[]];
  const K=Math.floor(mx),lo=new Float32Array(N);for(let o=0;o<N;o++)lo[o]=m[o]>0?h[o]:-1;
- for(let k=0;k<=K;k++){const starts=[],E=[0,0,0,0];
+ const loopsAt=k=>{const starts=[],E=[0,0,0,0];
   for(let j=0;j<ny-1;j++)for(let i=0,o=j*nx;i<nx-1;i++,o++){const c=(lo[o]>=k?1:0)|(lo[o+1]>=k?2:0)|(lo[o+nx+1]>=k?4:0)|(lo[o+nx]>=k?8:0);if(!c||c===15)continue;E[0]=o;E[1]=N+o+1;E[2]=o+nx;E[3]=N+o;const t=TAB[c];for(let q=0;q<t.length;q+=2){next[E[t[q]]]=E[t[q+1]];starts.push(E[t[q]])}}
   const loops=[];for(const s0 of starts){if(next[s0]<0)continue;let e=s0;const p=[];while(next[e]>=0){const v=e>=N,o=v?e-N:e,o2=v?o+nx:o+1,i=o%nx,j=o/nx|0;const A=lo[o]>=k,a=A?o:o2,b=A?o2:o;let t=1,cut=0;if(h[b]<k)t=(h[a]-k)/(h[a]-h[b]);if(m[b]<=0){const tm=m[a]/(m[a]-m[b]);if(tm<t){t=tm;cut=1}}t=clamp(t,.02,.98);if(!A)t=1-t;p.push([(i+(v?0:t))*dx-HX,(j+(v?t:0))*dx-HY,cut]);const n=next[e];next[e]=-1;e=n}
    if(p.length<6)continue;let ar=0;for(let i=0,L=p.length;i<L;i++){const a=p[i],b=p[(i+1)%L];ar+=a[0]*b[1]-b[0]*a[1]}if(Math.abs(ar)/2<.08)continue;
    let q=p;for(let t=0;t<S.smooth;t++){const L=q.length;q=q.map((c,i)=>{const a=q[(i+L-1)%L],b=q[(i+1)%L];return[(a[0]+2*c[0]+b[0])/4,(a[1]+2*c[1]+b[1])/4,c[2]]})}
    loops.push(q)}
-  out.push(loops)}
+  return loops};
+ // bands[k] = outlines from the foot of terrace k's slope up to its lip: [foot, slice, slice, ...]
+ const bands=[];for(let k=0;k<=K+1;k++){const t=W.tp[k],b=[];if(t){const n=Math.ceil(2+5*t);b.push(loopsAt(k-t));for(let i=0;i<n;i++)b.push(loopsAt(k-t+t*(i+.5)/n))}bands.push(b);out.push(k<=K?loopsAt(k):[])}
+ out.bands=bands;while(out.length>1&&!out[out.length-1].length&&!bands[out.length-1].length)out.pop();
  return out}
 
 /* ---------------------------------------------------------------- the single point the model turns around */
 function centre(levels){let a=1e9,b=1e9,c=-1e9,d=-1e9,R=0;for(const L of levels[0]||[])for(const p of L){a=Math.min(a,p[0]);b=Math.min(b,p[1]);c=Math.max(c,p[0]);d=Math.max(d,p[1])}
- if(a>c)return{x:0,y:0,z:0,R:3};const x=(a+c)/2,y=(b+d)/2,top=W.zt[levels.length-1];for(const L of levels[0])for(const p of L)R=Math.max(R,hyp(p[0]-x,p[1]-y));return{x,y,z:top*.35,R:Math.max(R,(R*.7+top*.6)/.8)}}
+ if(a>c)return{x:0,y:0,z:0,R:3};const x=(a+c)/2,y=(b+d)/2,top=W.zt[levels.reduce((q,l,i)=>l.length?i:q,0)];for(const L of levels[0])for(const p of L)R=Math.max(R,hyp(p[0]-x,p[1]-y));return{x,y,z:top*.35,R:Math.max(R,(R*.7+top*.6)/.8)}}
 /* ---------------------------------------------------------------- draw list: painter's order, lowest terrace first */
 let G=null;
 function drawList(){
  const s=S,az=s.az*Math.PI/180,ca=Math.cos(az),sa=Math.sin(az),ti=s.tilt*Math.PI/180,ct=Math.cos(ti),st=Math.sin(ti),zt=W.zt,Dst=(s.len+s.dep)*(1.55+7*Math.pow(1-s.persp,2)),ops=[];
  const C=G.c;let X=0,Y=0,Q=1;const pj=(x,y,z)=>{x-=C.x;y-=C.y;z-=C.z;const a=x*ca+y*sa,b=-x*sa+y*ca,q=Dst/(Dst+b*ct-z*st);X=a*q*100;Y=-(b*st+z*ct)*q*100;Q=q};
  const dep=(x,y)=>-x*sa+y*ca,camX=sa,camY=-ca; // horizontal direction toward the viewer
- const hidden=(x,y,z,k0)=>{const tan=st/ct;for(let d=.07;d<2.6;d+=.05){const zr=z+d*tan;if(zr>zt[G.levels.length])break;const l=levelAt(x+camX*d,y+camY*d);if(l>k0&&zt[l]>zr)return true}return false};
+ const hidden=(x,y,z,k0)=>{const tan=st/ct;for(let d=.07;d<2.6;d+=.05){const zr=z+d*tan;if(zr>zt[G.levels.length])break;const X=x+camX*d,Y=y+camY*d,u=surf(X,Y);if(u>zr+1e-4&&(!s.slope||u>zr+(W.tp[levelAt(X,Y)+1]||W.tp[levelAt(X,Y)]?.35*s.step:1e-4)))return true}return false};
  const K=G.levels.length,extra=Math.ceil(.9/s.step)+3,back=[],flat=[],front=[];for(let i=0;i<K+extra;i++){back.push([]);flat.push([]);front.push([])}
  const slab=(z,k)=>{let q=k;while(q<zt.length-1&&zt[q]<z-1e-5)q++;return Math.min(q,K+extra-1)};
  const strokeP=(pts,zs,w,cls)=>{const o=[];let q=0;for(let i=0;i<pts.length;i++){pj(pts[i][0],pts[i][1],zs[i]);o.push(X,Y);q+=Q}return{t:1,c:cls,w:w*100*q/pts.length,p:[o]}};
  // roads: a constant-width line on the ground, with short ramps between terraces
- for(const R of G.roads){const p=R.p,n=p.length,k=p.map(q=>Math.max(0,levelAt(q[0],q[1]))),z=k.map(v=>zt[v]);for(let i=1;i<n;i++)z[i]=Math.max(z[i],z[i-1]-s.grade*hyp(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]));for(let i=n-2;i>=0;i--)z[i]=Math.max(z[i],z[i+1]-s.grade*hyp(p[i][0]-p[i+1][0],p[i][1]-p[i+1][1]));
-  const slot=i=>{if(z[i]-zt[k[i]]<.004)return'f'+k[i];const q=slab(z[i],k[i]);return(hidden(p[i][0],p[i][1],z[i],k[i])?'b':'r')+q};
-  let a=0,cur=slot(0);for(let i=1;i<=n;i++){const sl=i<n?slot(i):null;if(sl===cur&&i-a<16)continue;const e=Math.min(n,i+1),pp=p.slice(a,e),zz=z.slice(a,e);if(pp.length>1){const kk=+cur.slice(1),o=strokeP(pp,zz,R.w*.86,'path');if(cur[0]==='f')flat[kk].push(o);else{const sk=[];for(let j=0;j<pp.length-1;j++){const g=zt[k[a+j]],g2=zt[k[Math.min(n-1,a+j+1)]];const q=[];pj(pp[j][0],pp[j][1],zz[j]);q.push(X,Y);pj(pp[j+1][0],pp[j+1][1],zz[j+1]);q.push(X,Y);pj(pp[j+1][0],pp[j+1][1],Math.min(g2,zz[j+1]));q.push(X,Y);pj(pp[j][0],pp[j][1],g);q.push(X,Y);if((q[2]-q[0])*(q[7]-q[1])-(q[3]-q[1])*(q[6]-q[0])<0)q.splice(0,8,q[6],q[7],q[4],q[5],q[2],q[3],q[0],q[1]);sk.push(q)}
+ for(const R of G.roads){const p=R.p,n=p.length,k=p.map(q=>Math.max(0,levelAt(q[0],q[1]))),g0=p.map((q,i)=>Math.max(zt[k[i]],surf(q[0],q[1]))),z=g0.slice();for(let i=1;i<n;i++)z[i]=Math.max(z[i],z[i-1]-s.grade*hyp(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]));for(let i=n-2;i>=0;i--)z[i]=Math.max(z[i],z[i+1]-s.grade*hyp(p[i][0]-p[i+1][0],p[i][1]-p[i+1][1]));
+  if(s.slope)for(let t=0;t<6;t++){const q=z.slice();for(let i=1;i<n-1;i++)z[i]=(q[i-1]+2*q[i]+q[i+1])/4}
+  const slot=i=>{const up=W.tp[k[i]+1];if(up&&!hidden(p[i][0],p[i][1],z[i],k[i]))return'r'+Math.max(k[i]+1,slab(z[i],k[i]));if(z[i]-zt[k[i]]<.004)return'f'+k[i];const q=slab(z[i],k[i]);return(hidden(p[i][0],p[i][1],z[i],k[i])?'b':'r')+q};
+  let a=0,cur=slot(0);for(let i=1;i<=n;i++){const sl=i<n?slot(i):null;if(sl===cur&&i-a<16)continue;const e=Math.min(n,i+1),pp=p.slice(a,e),zz=z.slice(a,e);if(pp.length>1){const kk=+cur.slice(1),o=strokeP(pp,zz,R.w*.86,'path');if(cur[0]==='f')flat[kk].push(o);else{const sk=[];for(let j=0;j<pp.length-1;j++){const g=g0[a+j],g2=g0[Math.min(n-1,a+j+1)];const q=[];pj(pp[j][0],pp[j][1],zz[j]);q.push(X,Y);pj(pp[j+1][0],pp[j+1][1],zz[j+1]);q.push(X,Y);pj(pp[j+1][0],pp[j+1][1],Math.min(g2,zz[j+1]));q.push(X,Y);pj(pp[j][0],pp[j][1],g);q.push(X,Y);if((q[2]-q[0])*(q[7]-q[1])-(q[3]-q[1])*(q[6]-q[0])<0)q.splice(0,8,q[6],q[7],q[4],q[5],q[2],q[3],q[0],q[1]);sk.push(q)}
      const list=cur[0]==='b'?back[kk]:front[kk];list.push({d:1e6,o:[{t:0,c:'wall',p:sk},o]})}}a=i;cur=sl}}
- for(const f of G.fields)flat[f.k].push(strokeP(f.p,f.p.map(()=>zt[f.k]),s.lw*.95,'line'));
+ for(const f of G.fields)for(const q of[f.p,f.p2]){if(!q)continue;const o=strokeP(q,q.map(()=>f.z),s.lw*.95,'line');if(!W.tp[f.k+1])flat[f.k].push(o);else if(!q.some(a=>hidden(a[0],a[1],f.z,f.k)))front[f.k+1].push({d:2e6,o:[o]});else back[f.k+1].push({d:2e6,o:[o]})}
  // houses
  const la=(s.light-90)*Math.PI/180,lx=Math.cos(la),ly=Math.sin(la),Lx=lx*ca-ly*sa,Ly=lx*sa+ly*ca;
- for(const H of G.houses){const z0=zt[H.k],z1=z0+H.ht,o=[],n=H.p.length,walls=[];
+ for(const H of G.houses){const z0=H.z,z1=z0+H.ht,o=[],n=H.p.length,walls=[];
   for(let i=0;i<n;i++){const a=H.p[i],b=H.p[(i+1)%n],q=[];pj(a[0],a[1],z1);q.push(X,Y);pj(b[0],b[1],z1);q.push(X,Y);pj(b[0],b[1],z0);q.push(X,Y);pj(a[0],a[1],z0);q.push(X,Y);if((q[2]-q[0])*(q[7]-q[1])-(q[3]-q[1])*(q[6]-q[0])<=0)continue;const L=hyp(b[0]-a[0],b[1]-a[1]),nxn=(b[1]-a[1])/L,nyn=-(b[0]-a[0])/L;walls.push({d:dep((a[0]+b[0])/2,(a[1]+b[1])/2),o:{t:0,c:nxn*Lx+nyn*Ly>.05?'lit':'dark',j:.9,p:[q]}})}
   walls.sort((a,b)=>b.d-a.d);for(const q of walls)o.push(q.o);const top=[];for(const a of H.p){pj(a[0],a[1],z1);top.push(X,Y)}o.push({t:0,c:'roof',j:.9,p:[top]});
-  if(s.shadow){let len=s.shadow*H.ht*1.3,okS=false;for(let t=0;t<3&&!okS;t++){okS=H.p.every(a=>levelAt(a[0]-Lx*len,a[1]-Ly*len)===H.k);if(!okS)len*=.5}if(okS){const ps=[];for(let i=0;i<n;i++){const a=H.p[i],b=H.p[(i+1)%n],q=[];pj(a[0],a[1],z0);q.push(X,Y);pj(b[0],b[1],z0);q.push(X,Y);pj(b[0]-Lx*len,b[1]-Ly*len,z0);q.push(X,Y);pj(a[0]-Lx*len,a[1]-Ly*len,z0);q.push(X,Y);if((q[2]-q[0])*(q[7]-q[1])-(q[3]-q[1])*(q[6]-q[0])<0)q.splice(0,8,q[6],q[7],q[4],q[5],q[2],q[3],q[0],q[1]);ps.push(q)}flat[H.k].unshift({t:0,c:'wall',p:ps})}}
+  if(s.shadow){let len=s.shadow*H.ht*1.3,okS=false;for(let t=0;t<3&&!okS;t++){okS=H.p.every(a=>levelAt(a[0]-Lx*len,a[1]-Ly*len)===H.k&&surf(a[0]-Lx*len,a[1]-Ly*len)-z0<.012+.1*s.step*(W.tp[H.k+1]||0));if(!okS)len*=.5}if(okS){const ps=[];for(let i=0;i<n;i++){const a=H.p[i],b=H.p[(i+1)%n],q=[];pj(a[0],a[1],z0);q.push(X,Y);pj(b[0],b[1],z0);q.push(X,Y);pj(b[0]-Lx*len,b[1]-Ly*len,z0);q.push(X,Y);pj(a[0]-Lx*len,a[1]-Ly*len,z0);q.push(X,Y);if((q[2]-q[0])*(q[7]-q[1])-(q[3]-q[1])*(q[6]-q[0])<0)q.splice(0,8,q[6],q[7],q[4],q[5],q[2],q[3],q[0],q[1]);ps.push(q)}const sh={t:0,c:'wall',p:ps};if(W.tp[H.k+1])o.unshift(sh);else flat[H.k].unshift(sh)}}
   const d=dep(H.x,H.y);if(hidden(H.x+camX*H.R,H.y+camY*H.R,z0+H.ht*.4,H.k))back[Math.min(H.k+1,K+extra-1)].push({d,o});else front[slab(z1,H.k)].push({d,o})}
+ // terraces with angled sides: thin slices stacked from the foot to the lip, cut faces kept in the wall colour
+ const slopeBand=k=>{const B=G.levels.bands[k],t=W.tp[k],n=B.length-1,za=zt[k-1],zb=zt[k],lw=s.lw*100;
+  if(s.foot&&t<.97){const ft=[];for(const L of B[0]){let q=[];const N=L.length;for(let i=0;i<=N;i++){const p=L[i%N];if(p[2]&&!s.strata){if(q.length>2)ft.push(q);q=[]}else{pj(p[0],p[1],za);q.push(X,Y)}}if(q.length>2)ft.push(q)}if(ft.length)ops.push({t:1,c:'line',w:lw*.9,p:ft})}
+  for(let i=1;i<=n;i++){const z0=za+(zb-za)*(i-1)/n,z1=za+(zb-za)*i/n,sl=[],cut=[],tops=[];for(const L of B[i]){const N=L.length,T=[],D=[];for(const p of L){pj(p[0],p[1],z1);T.push(X,Y);pj(p[0],p[1],z0);D.push(X,Y)}tops.push(T);
+    let run=null,kind=-1;const end=()=>{if(run)(kind?cut:sl).push(run.a.concat(run.b));run=null};
+    for(let a=0;a<N;a++){const b=(a+1)%N,f=(T[2*b]-T[2*a])*(D[2*a+1]-T[2*a+1])-(T[2*b+1]-T[2*a+1])*(D[2*a]-T[2*a])>0;if(!f){end();continue}const c=L[a][2]&&L[b][2]?1:0;if(!run||c!==kind){end();kind=c;run={a:[T[2*a],T[2*a+1]],b:[D[2*a],D[2*a+1]]}}run.a.push(T[2*b],T[2*b+1]);run.b.unshift(D[2*b],D[2*b+1])}end()}
+   const m=t*.6;if(sl.length)ops.push({t:0,c:'slope',m,j:.25,p:sl});if(cut.length)ops.push({t:0,c:'wall',j:.25,p:cut});if(tops.length)ops.push({t:0,c:'slope',m,eo:1,p:tops})}};
  // terraces
  const byD=(a,b)=>b.d-a.d,flush=l=>{l.sort(byD);for(const q of l)ops.push(...q.o)};
  for(let k=0;k<K+extra;k++){flush(back[k]);
-  if(k<K){const z1=zt[k],z0=k?zt[k-1]:-s.cliff,walls=[],feet=[],sides=[],tops=[];
+  if(k<K&&W.tp[k])slopeBand(k);
+  if(k<K&&(G.levels[k].length)){const z1=zt[k],vert=!W.tp[k],z0=k?zt[k-1]:-s.cliff,walls=[],feet=[],sides=[],tops=[];
    for(const L of G.levels[k]){const n=L.length,T=new Float32Array(2*n),B=new Float32Array(2*n),F=new Uint8Array(n);let q=0;for(let i=0;i<n;i++){pj(L[i][0],L[i][1],z1);T[2*i]=X;T[2*i+1]=Y;pj(L[i][0],L[i][1],z0);B[2*i]=X;B[2*i+1]=Y}
     let all=true;for(let i=0;i<n;i++){const j=(i+1)%n;F[i]=(T[2*j]-T[2*i])*(B[2*i+1]-T[2*i+1])-(T[2*j+1]-T[2*i+1])*(B[2*i]-T[2*i])>0?1:0;if(!F[i])all=false}
-    tops.push(Array.from(T));let i0=0;if(!all)while(F[i0]||!F[(i0+1)%n]){i0++;if(i0>n)break}if(i0>n)continue;
+    tops.push(Array.from(T));if(!vert)continue;let i0=0;if(!all)while(F[i0]||!F[(i0+1)%n]){i0++;if(i0>n)break}if(i0>n)continue;
     for(let c=1;c<=n;){let i=(i0+c)%n;if(!F[i]){c++;continue}const t=[],b=[];let ft=[],len=0;do{t.push(T[2*i],T[2*i+1]);b.push([B[2*i],B[2*i+1]]);const cut=L[i][2];if(!cut||!k||s.strata)ft.push(B[2*i],B[2*i+1]);else{if(ft.length>2)feet.push(ft);ft=[]}c++;i=(i+1)%n}while(F[i]&&c<=n);t.push(T[2*i],T[2*i+1]);b.push([B[2*i],B[2*i+1]]);if(ft.length)ft.push(B[2*i],B[2*i+1]);if(ft.length>2)feet.push(ft);len=hyp(t[0]-t[t.length-2],t[1]-t[t.length-1]);
      const e=t.length;if(len>7&&(k||s.cliff)){sides.push([t[0],t[1],...b[0]],[t[e-2],t[e-1],...b[b.length-1]])}
      for(let q=b.length-1;q>=0;q--)t.push(b[q][0],b[q][1]);walls.push(t)}}
-   if(tops.length){const lw=s.lw*100;if(!k||s.foot)ops.push({t:1,c:'line',w:lw*.9,p:feet});if(walls.length)ops.push({t:0,c:'wall',p:walls});if(sides.length)ops.push({t:1,c:'line',w:lw*.9,p:sides});ops.push({t:0,c:'land',eo:1,p:tops},{t:1,c:'line',w:lw,p:tops,z:1})}}
+   if(tops.length){const lw=s.lw*100;if((!k||s.foot)&&feet.length)ops.push({t:1,c:'line',w:lw*.9,p:feet});if(walls.length)ops.push({t:0,c:'wall',p:walls});if(sides.length)ops.push({t:1,c:'line',w:lw*.9,p:sides});ops.push({t:0,c:'land',eo:1,p:tops},{t:1,c:'line',w:lw,p:tops,z:1})}}
   for(const o of flat[k])ops.push(o);flush(front[k])}
  let b=[1e9,1e9,-1e9,-1e9];for(const o of ops)if(o.c!=='line')for(const p of o.p)for(let i=0;i<p.length;i+=2){if(p[i]<b[0])b[0]=p[i];if(p[i]>b[2])b[2]=p[i];if(p[i+1]<b[1])b[1]=p[i+1];if(p[i+1]>b[3])b[3]=p[i+1]}
  if(b[0]>b[2])b=[-100,-100,100,100];return{ops,b}}
 const colours=()=>({land:S.cLand,wall:S.cWall,line:S.cLine,path:S.cPath,roof:S.cRoof,lit:S.cLit,dark:S.cDark});
+const mix=(a,b,t)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.substr(i,2),16)*(1-t)+parseInt(b.substr(i,2),16)*t).toString(16).padStart(2,'0')).join(''),tint=(o,col)=>o.c==='slope'?mix(S.cWall,S.cLand,o.m):col[o.c];
 const backdrop=()=>S.bg===0?null:S.bg===1?'#ffffff':S.cBg;
-function paint(c,list,k,ox,oy){const col=colours();c.lineJoin=c.lineCap='round';for(const o of list.ops){c.beginPath();for(const p of o.p){c.moveTo(p[0]*k+ox,p[1]*k+oy);for(let i=2;i<p.length;i+=2)c.lineTo(p[i]*k+ox,p[i+1]*k+oy);if(!o.t||o.z)c.closePath()}if(o.t){c.strokeStyle=col[o.c];c.lineWidth=Math.max(.35,o.w*k);c.stroke()}else{c.fillStyle=col[o.c];c.fill(o.eo?'evenodd':'nonzero');if(o.j){c.strokeStyle=col[o.c];c.lineWidth=o.j*k;c.stroke()}}}}
+function paint(c,list,k,ox,oy){const col=colours();c.lineJoin=c.lineCap='round';for(const o of list.ops){const cc=tint(o,col);c.beginPath();for(const p of o.p){c.moveTo(p[0]*k+ox,p[1]*k+oy);for(let i=2;i<p.length;i+=2)c.lineTo(p[i]*k+ox,p[i+1]*k+oy);if(!o.t||o.z)c.closePath()}if(o.t){c.strokeStyle=cc;c.lineWidth=Math.max(.35,o.w*k);c.stroke()}else{c.fillStyle=cc;c.fill(o.eo?'evenodd':'nonzero');if(o.j){c.strokeStyle=cc;c.lineWidth=o.j*k;c.stroke()}}}}
 function toSVG(list){const b=list.b,pad=(b[2]-b[0])*.025,k=4000/(b[2]-b[0]+2*pad),w=4000,h=Math.round((b[3]-b[1]+2*pad)*k),ox=(pad-b[0])*k,oy=(pad-b[1])*k,col=colours(),f=v=>+v.toFixed(1);
- const thin=(p,z)=>{const q=[];const n=p.length/2;let lx=0,ly=0;for(let i=0;i<n;i++){const x=p[2*i]*k+ox,y=p[2*i+1]*k+oy;if(i&&i<n-1){const nx=p[2*i+2]*k+ox,ny=p[2*i+3]*k+oy,L=hyp(nx-lx,ny-ly);if(hyp(x-lx,y-ly)<1.2||(L>0&&Math.abs((nx-lx)*(y-ly)-(ny-ly)*(x-lx))/L<.3&&L<40&&(x-lx)*(nx-x)+(y-ly)*(ny-y)>0))continue}q.push(f(x),f(y));lx=x;ly=y}return'M'+q.slice(0,2).join(' ')+'L'+q.slice(2).join(' ')+(z?'Z':'')};
+ const thin=(p,z,e=1)=>{const q=[];const n=p.length/2;let lx=0,ly=0;for(let i=0;i<n;i++){const x=p[2*i]*k+ox,y=p[2*i+1]*k+oy;if(i&&i<n-1){const nx=p[2*i+2]*k+ox,ny=p[2*i+3]*k+oy,L=hyp(nx-lx,ny-ly);if(hyp(x-lx,y-ly)<1.2*e||(L>0&&Math.abs((nx-lx)*(y-ly)-(ny-ly)*(x-lx))/L<.3*e&&L<40&&(x-lx)*(nx-x)+(y-ly)*(ny-y)>0))continue}q.push(f(x),f(y));lx=x;ly=y}return'M'+q.slice(0,2).join(' ')+'L'+q.slice(2).join(' ')+(z?'Z':'')};
  let o=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" stroke-linejoin="round" stroke-linecap="round">\n`;const bg=backdrop();if(bg)o+=`<rect width="${w}" height="${h}" fill="${bg}"/>\n`;
- for(const q of list.ops){if(!q.p.length)continue;const d=q.p.map(p=>thin(p,!q.t||q.z)).join('');o+=q.t?`<path class="${q.c}" fill="none" stroke="${col[q.c]}" stroke-width="${f(q.w*k)}" d="${d}"/>\n`:`<path class="${q.c}" fill="${col[q.c]}"${q.eo?' fill-rule="evenodd"':''}${q.j?` stroke="${col[q.c]}" stroke-width="${f(q.j*k)}"`:''} d="${d}"/>\n`}
+ for(const q of list.ops){if(!q.p.length)continue;const cc=tint(q,col);const d=q.p.map(p=>thin(p,!q.t||q.z,q.c==='slope'?2.6:1)).join('');o+=q.t?`<path class="${q.c}" fill="none" stroke="${cc}" stroke-width="${f(q.w*k)}" d="${d}"/>\n`:`<path class="${q.c}" fill="${cc}"${q.eo?' fill-rule="evenodd"':''}${q.j?` stroke="${cc}" stroke-width="${f(q.j*k)}"`:''} d="${d}"/>\n`}
  return o+'</svg>'}
 
 /* ---------------------------------------------------------------- running it */
@@ -395,7 +420,7 @@ $('keep').onclick=()=>{const n=$('nm').value.trim();if(!n){$('nm').focus();retur
 $('resetv').onclick=()=>load({...S,az:0,tilt:DEF.tilt,persp:DEF.persp,zoom:1,panX:0,panY:0,fit:0});
 $('reseed').onclick=()=>load({...S,seedO:rs(),seedT:rs(),seedH:rs(),fit:0});
 $('wild').onclick=()=>{const o={...S,seedO:rs(),seedT:rs(),seedH:rs(),zoom:1,panX:0,panY:0,fit:0},R=(a,b)=>a+Math.random()*(b-a),L=(a,b)=>R(a,b)*Math.random()**.5;
- Object.assign(o,{form:[0,0,1,1,2,3,4,5][Math.random()*8|0],len:R(3.8,7.2),dep:R(2.8,5),taper:R(-.6,.6),bend:R(-.6,.6),slice:Math.random()<.2?R(.2,.7):0,cliff:R(.3,1.4),big:R(.2,1.1),bigS:R(1.4,4),fine:L(.03,.5),fineS:R(.4,1.3),warp:R(.3,2),warpS:R(1.6,4),bays:R(0,8)|0,bayD:R(.3,1),brk:Math.random()<.3?R(.4,1.1):0,peaks:R(1,7)|0,peakH:R(.8,2.6),peakW:R(.8,1.9),base:R(.4,1),roll:R(.15,1),flat:R(0,.9),rollS:R(1.3,3.2),rough:L(0,.16),ridge:R(0,1),val:R(0,6)|0,valD:R(.4,1.5),shore:R(0,.9),step:R(.13,.24),uneven:R(0,.9),town:R(.8,2.6),skew:R(0,.8)});for(const k in o)if(P[k]&&typeof P[k][4]==='number'&&P[k][2]!=='select'&&P[k][2]!=='seed')o[k]=+(Math.round(o[k]/P[k][4])*P[k][4]).toFixed(3);load(o)};
+ Object.assign(o,{form:[0,0,1,1,2,3,4,5][Math.random()*8|0],len:R(3.8,7.2),dep:R(2.8,5),taper:R(-.6,.6),bend:R(-.6,.6),slice:Math.random()<.2?R(.2,.7):0,cliff:R(.3,1.4),big:R(.2,1.1),bigS:R(1.4,4),fine:L(.03,.5),fineS:R(.4,1.3),warp:R(.3,2),warpS:R(1.6,4),bays:R(0,8)|0,bayD:R(.3,1),brk:Math.random()<.3?R(.4,1.1):0,peaks:R(1,7)|0,peakH:R(.8,2.6),peakW:R(.8,1.9),base:R(.4,1),roll:R(.15,1),flat:R(0,.9),rollS:R(1.3,3.2),rough:L(0,.16),ridge:R(0,1),val:R(0,6)|0,valD:R(.4,1.5),shore:R(0,.9),step:R(.13,.24),slope:Math.random()<.4?R(.15,1):0,slopeV:Math.random()<.5?R(0,.8):0,uneven:R(0,.9),town:R(.8,2.6),skew:R(0,.8)});for(const k in o)if(P[k]&&typeof P[k][4]==='number'&&P[k][2]!=='select'&&P[k][2]!=='seed')o[k]=+(Math.round(o[k]/P[k][4])*P[k][4]).toFixed(3);load(o)};
 $('undo').onclick=undo;$('redo').onclick=redo;$('reset').onclick=()=>load({});
 $('copy').onclick=async()=>{const t=$('code');try{await navigator.clipboard.writeText(t.value);say('Settings copied')}catch{t.focus();t.select();say('Press Ctrl+C or Cmd+C to copy')}};
 $('use').onclick=()=>{try{const o=JSON.parse($('code').value);if(!o||typeof o!=='object')throw 0;$('code').blur();load(o);say('Settings loaded')}catch{say('That text is not a settings code')}};
